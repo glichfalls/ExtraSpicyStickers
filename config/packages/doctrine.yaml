@@ -2,7 +2,7 @@ doctrine:
     dbal:
         url: '%env(resolve:DATABASE_URL)%'
         types:
-            bigint: App\Doctrine\Type\BigIntType
+            bigint: App\Core\Doctrine\Type\BigIntType
         profiling_collect_backtrace: '%kernel.debug%'
         use_savepoints: true
     orm:
@@ -13,9 +13,15 @@ doctrine:
         naming_strategy: doctrine.orm.naming_strategy.underscore_number_aware
         auto_mapping: true
         mappings:
-            App:
+            Core:
                 type: attribute
                 is_bundle: false
-                dir: '%kernel.project_dir%/src/Entity'
-                prefix: 'App\Entity'
-                alias: App
+                dir: '%kernel.project_dir%/src/Core/Entity'
+                prefix: 'App\Core\Entity'
+                alias: Core
+            Sticker:
+                type: attribute
+                is_bundle: false
+                dir: '%kernel.project_dir%/src/Bot/Sticker/Entity'
+                prefix: 'App\Bot\Sticker\Entity'
+                alias: Sticker

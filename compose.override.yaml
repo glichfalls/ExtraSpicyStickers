@@ -1,0 +1,11 @@
+services:
+  php:
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - .:/app
+      - php_vendor:/app/vendor
+
+  database:
+    ports:
+      - "127.0.0.1:33306:3306"

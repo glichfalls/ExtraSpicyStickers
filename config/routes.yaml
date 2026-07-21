@@ -1,9 +1,12 @@
 controllers:
     resource:
-        path: ../src/Controller/
-        namespace: App\Controller
+        path: ../src/
+        namespace: App
     type: attribute
 
-telegram:
-    resource: "@BoShurikTelegramBotBundle/Resources/config/routing.php"
-    prefix: /webhook
+telegram_webhook:
+    path: /webhook/{bot}
+    controller: App\Core\Controller\WebhookController::handle
+    methods: [POST]
+    requirements:
+        bot: '[a-z0-9_]+'

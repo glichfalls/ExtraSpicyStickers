@@ -1,0 +1,32 @@
+services:
+  php:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    environment:
+      APP_ENV: dev
+      DATABASE_URL: "mysql://${MYSQL_USER:-sticker_bot}:${MYSQL_PASSWORD:-stickerpass}@database:3306/${MYSQL_DATABASE:-sticker_bot}?serverVersion=8.4&charset=utf8mb4"
+    depends_on:
+      database:
+        condition: service_healthy
+    working_dir: /app
+
+  database:
+    image: mysql:${MYSQL_VERSION:-8.4}
+    command: --skip-name-resolve --mysql-native-password=ON
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-sticker_bot}
+      MYSQL_USER: ${MYSQL_USER:-sticker_bot}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-stickerpass}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-!ChangeMe!}
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-!ChangeMe!}"]
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    volumes:
+      - database_data:/var/lib/mysql:rw
+
+volumes:
+  database_data:
+  php_vendor:

@@ -1,68 +1,100 @@
-name: Deploy to Plesk
+name: Build & Deploy
 
 on:
   push:
     branches: [master]
   workflow_dispatch:
 
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PHP: ghcr.io/${{ github.repository_owner }}/sticker-bot-php
+  IMAGE_WEB: ghcr.io/${{ github.repository_owner }}/sticker-bot-web
+
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Deploy to server
-        uses: appleboy/ssh-action@v1.0.3
+      - id: meta
+        run: echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push PHP image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/php/Dockerfile.prod
+          push: true
+          tags: |
+            ${{ env.IMAGE_PHP }}:${{ steps.meta.outputs.tag }}
+            ${{ env.IMAGE_PHP }}:latest
+          cache-from: type=gha,scope=php
+          cache-to: type=gha,mode=max,scope=php
+
+      - name: Build & push web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/web/Dockerfile.prod
+          push: true
+          tags: |
+            ${{ env.IMAGE_WEB }}:${{ steps.meta.outputs.tag }}
+            ${{ env.IMAGE_WEB }}:latest
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Copy compose file to server
+        uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
+          source: "compose.prod.yaml"
+          target: ${{ secrets.DEPLOY_PATH }}
+
+      - name: Pull, migrate, seed bot, register webhook
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          IMAGE_TAG: ${{ needs.build.outputs.tag }}
+          GHCR_OWNER: ${{ github.repository_owner }}
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          envs: IMAGE_TAG,GHCR_OWNER
           script: |
-            set -e
-            PHP="/opt/plesk/php/8.4/bin/php"
-            APP_DIR="/var/www/vhosts/srv1.netlabs.dev/sticker-bot.srv1.netlabs.dev"
-
-            # Clone or pull
-            if [ -d "$APP_DIR/.git" ]; then
-              cd "$APP_DIR"
-              git fetch origin master
-              git reset --hard origin/master
-            else
-              git clone https://github.com/${{ github.repository }}.git "$APP_DIR"
-              cd "$APP_DIR"
-            fi
-
-            # Create .env.local with secrets
-            cat > .env.local << 'ENVEOF'
-            APP_ENV=prod
-            APP_DEBUG=0
-            APP_SECRET=${{ secrets.APP_SECRET }}
-            TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}
-            TELEGRAM_BOT_USERNAME=${{ secrets.TELEGRAM_BOT_USERNAME }}
-            OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
-            DATABASE_URL=${{ secrets.DATABASE_URL }}
-            SENTRY_DSN=${{ secrets.SENTRY_DSN }}
-            ENVEOF
-            sed -i 's/^            //' .env.local
-
-            # Install dependencies
-            $PHP /opt/psa/var/modules/composer/composer.phar install --no-dev --optimize-autoloader --no-interaction
-
-            # Run database migrations
-            $PHP bin/console doctrine:migrations:migrate --no-interaction
-
-            # Clear and warm up cache
-            $PHP bin/console cache:clear --env=prod
-            $PHP bin/console cache:warmup --env=prod
-
-            # Set Telegram webhook
-            $PHP bin/console telegram:webhook:set https://sticker-bot.srv1.netlabs.dev/webhook/
-
-            # Ensure sticker upload directory exists
-            mkdir -p public/stickers
-            chmod 775 public/stickers
-
-            # Fix permissions
-            chmod -R 775 var/ || true
+            set -euo pipefail
+            cd "${{ secrets.DEPLOY_PATH }}"
+            export IMAGE_TAG GHCR_OWNER
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            docker compose -f compose.prod.yaml pull
+            docker compose -f compose.prod.yaml up -d
+            # Give the php container a moment to run migrations (entrypoint) and boot php-fpm.
+            sleep 15
+            # Seed the sticker bot's DB row on first deploy (idempotent — never clobbers an
+            # admin-managed token). Remove this step once the bot is managed via /admin/bots.
+            docker compose -f compose.prod.yaml exec -T php \
+              php bin/console app:bot:add sticker "${{ secrets.TELEGRAM_BOT_TOKEN }}" "${{ secrets.TELEGRAM_BOT_USERNAME }}" || true
+            # (Re)register webhooks for all enabled bots.
+            docker compose -f compose.prod.yaml exec -T php \
+              php bin/console app:telegram:webhook set
+            docker image prune -f

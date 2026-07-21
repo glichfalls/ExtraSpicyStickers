@@ -159,7 +159,7 @@
             <div class="nav-links" id="nav-links">
                 <a href="{{ path('gallery') }}">Gallery</a>
             </div>
-            <a href="https://t.me/{{ bot_username }}" class="nav-cta">Open Bot</a>
+            <a href="https://t.me/{{ bot_provider.enabled|first.username|default('') }}" class="nav-cta">Open Bot</a>
             <button class="nav-toggle" onclick="document.getElementById('nav-links').classList.toggle('open')" aria-label="Menu">&#9776;</button>
         </div>
     </nav>

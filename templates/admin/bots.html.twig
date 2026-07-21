@@ -1,0 +1,70 @@
+{% extends 'admin/layout.html.twig' %}
+
+{% block title %}Bots - Admin{% endblock %}
+
+{% block admin_body %}
+    <h1>Bots</h1>
+    <p class="muted">Bots are configured here — no env vars, secrets, or redeploy needed. Add a bot, then register its webhook.</p>
+
+    {% if notice %}<div class="alert alert-success">{{ notice }}</div>{% endif %}
+    {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Username</th>
+                <th>Webhook</th>
+                <th>Status</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for bot in bots %}
+                <tr>
+                    <td><code>{{ bot.name }}</code></td>
+                    <td>@{{ bot.username }}</td>
+                    <td><code>/webhook/{{ bot.name }}</code></td>
+                    <td>{{ bot.enabled ? '✅ enabled' : '⏸ disabled' }}</td>
+                    <td class="actions">
+                        <form method="post" style="display:inline">
+                            <input type="hidden" name="bot_id" value="{{ bot.id }}">
+                            <button type="submit" name="action" value="register" class="btn btn-ghost">Register webhook</button>
+                        </form>
+                        <form method="post" style="display:inline">
+                            <input type="hidden" name="bot_id" value="{{ bot.id }}">
+                            <button type="submit" name="action" value="toggle" class="btn btn-ghost">{{ bot.enabled ? 'Disable' : 'Enable' }}</button>
+                        </form>
+                        <form method="post" style="display:inline" onsubmit="return confirm('Regenerate the webhook secret? You must re-register the webhook afterward.');">
+                            <input type="hidden" name="bot_id" value="{{ bot.id }}">
+                            <button type="submit" name="action" value="regenerate_secret" class="btn btn-ghost">Rotate secret</button>
+                        </form>
+                    </td>
+                </tr>
+            {% else %}
+                <tr><td colspan="5" class="muted">No bots configured yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <h2>Add a bot</h2>
+    <form method="post" class="form">
+        <input type="hidden" name="action" value="add">
+        <div class="form-row">
+            <label>Name (URL segment)
+                <input type="text" name="name" placeholder="quiz" pattern="[a-z0-9_]+" required>
+            </label>
+        </div>
+        <div class="form-row">
+            <label>Username (without @)
+                <input type="text" name="username" placeholder="my_quiz_bot" required>
+            </label>
+        </div>
+        <div class="form-row">
+            <label>Token (from @BotFather)
+                <input type="text" name="token" placeholder="123456:ABC-DEF..." required>
+            </label>
+        </div>
+        <button type="submit" class="btn btn-primary">Add bot</button>
+    </form>
+{% endblock %}
