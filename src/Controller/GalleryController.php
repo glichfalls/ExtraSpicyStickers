@@ -2,8 +2,8 @@
 
 namespace App\Controller;
 
-use App\Repository\StickerPackRepository;
-use App\Repository\StickerRepository;
+use App\Bot\Sticker\Repository\StickerPackRepository;
+use App\Bot\Sticker\Repository\StickerRepository;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;

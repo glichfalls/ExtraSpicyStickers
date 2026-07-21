@@ -1,27 +1,35 @@
 parameters:
-    telegram_bot_username: '%env(TELEGRAM_BOT_USERNAME)%'
+    app.base_url: '%env(APP_BASE_URL)%'
 
 services:
     _defaults:
         autowire: true
         autoconfigure: true
 
+    _instanceof:
+        App\Core\Telegram\BotCommand:
+            tags: ['app.bot_command']
+
     App\:
         resource: '../src/'
         exclude:
-            - '../src/DependencyInjection/'
-            - '../src/Entity/'
+            - '../src/Core/DependencyInjection/'
+            - '../src/Core/Entity/'
+            - '../src/Bot/*/Entity/'
             - '../src/Kernel.php'
 
-    App\Service\OpenAiImageService:
+    App\Bot\Sticker\Service\OpenAiImageService:
         arguments:
             $httpClient: '@openai.client'
 
-    App\Service\StickerService:
+    App\Bot\Sticker\Service\StickerService:
         arguments:
-            $botUsername: '%telegram_bot_username%'
             $projectDir: '%kernel.project_dir%'
 
-    App\Command\SyncStickersCommand:
+    App\Bot\Sticker\Command\SyncStickersCommand:
         arguments:
             $projectDir: '%kernel.project_dir%'
+
+    App\Core\Service\WebhookRegistrar:
+        arguments:
+            $baseUrl: '%app.base_url%'

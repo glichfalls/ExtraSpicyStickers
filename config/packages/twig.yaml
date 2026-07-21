@@ -1,7 +1,7 @@
 twig:
     file_name_pattern: '*.twig'
     globals:
-        bot_username: '%telegram_bot_username%'
+        bot_provider: '@App\Core\Service\BotProvider'
 
 when@test:
     twig:

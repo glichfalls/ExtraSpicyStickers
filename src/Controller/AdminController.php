@@ -2,10 +2,14 @@
 
 namespace App\Controller;
 
-use App\Entity\User;
-use App\Repository\StickerPackRepository;
-use App\Repository\StickerRepository;
-use App\Repository\UserRepository;
+use App\Bot\Sticker\Entity\StickerUser;
+use App\Bot\Sticker\Repository\StickerPackRepository;
+use App\Bot\Sticker\Repository\StickerRepository;
+use App\Bot\Sticker\Repository\StickerUserRepository;
+use App\Core\Entity\Bot;
+use App\Core\Repository\BotRepository;
+use App\Core\Service\BotProvider;
+use App\Core\Service\WebhookRegistrar;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -16,7 +20,7 @@ use Symfony\Component\Routing\Attribute\Route;
 class AdminController extends AbstractController
 {
     #[Route('/login', name: 'admin_login', methods: ['GET', 'POST'])]
-    public function login(Request $request, UserRepository $userRepository): Response
+    public function login(Request $request, StickerUserRepository $userRepository): Response
     {
         if ($this->getAdminUser($request, $userRepository)) {
             return $this->redirectToRoute('admin_dashboard');
@@ -53,7 +57,7 @@ class AdminController extends AbstractController
     #[Route('', name: 'admin_dashboard')]
     public function dashboard(
         Request $request,
-        UserRepository $userRepository,
+        StickerUserRepository $userRepository,
         StickerRepository $stickerRepository,
         StickerPackRepository $packRepository,
     ): Response {
@@ -78,7 +82,7 @@ class AdminController extends AbstractController
     }
 
     #[Route('/password', name: 'admin_password', methods: ['GET', 'POST'])]
-    public function changePassword(Request $request, UserRepository $userRepository, EntityManagerInterface $entityManager): Response
+    public function changePassword(Request $request, StickerUserRepository $userRepository, EntityManagerInterface $entityManager): Response
     {
         $admin = $this->getAdminUser($request, $userRepository);
         if (!$admin) {
@@ -111,7 +115,7 @@ class AdminController extends AbstractController
     }
 
     #[Route('/users', name: 'admin_users')]
-    public function users(Request $request, UserRepository $userRepository): Response
+    public function users(Request $request, StickerUserRepository $userRepository): Response
     {
         $admin = $this->getAdminUser($request, $userRepository);
         if (!$admin) {
@@ -124,7 +128,7 @@ class AdminController extends AbstractController
     }
 
     #[Route('/users/{id}', name: 'admin_user_edit', methods: ['GET', 'POST'])]
-    public function editUser(int $id, Request $request, UserRepository $userRepository, EntityManagerInterface $entityManager): Response
+    public function editUser(int $id, Request $request, StickerUserRepository $userRepository, EntityManagerInterface $entityManager): Response
     {
         $admin = $this->getAdminUser($request, $userRepository);
         if (!$admin) {
@@ -178,7 +182,7 @@ class AdminController extends AbstractController
     }
 
     #[Route('/stickers', name: 'admin_stickers')]
-    public function stickers(Request $request, UserRepository $userRepository, StickerRepository $stickerRepository): Response
+    public function stickers(Request $request, StickerUserRepository $userRepository, StickerRepository $stickerRepository): Response
     {
         $admin = $this->getAdminUser($request, $userRepository);
         if (!$admin) {
@@ -190,7 +194,76 @@ class AdminController extends AbstractController
         return $this->render('admin/stickers.html.twig', ['admin' => $admin, 'stickers' => $stickers]);
     }
 
-    private function getAdminUser(Request $request, UserRepository $userRepository): ?User
+    #[Route('/bots', name: 'admin_bots', methods: ['GET', 'POST'])]
+    public function bots(
+        Request $request,
+        StickerUserRepository $userRepository,
+        BotRepository $botRepository,
+        BotProvider $botProvider,
+        WebhookRegistrar $registrar,
+    ): Response {
+        $admin = $this->getAdminUser($request, $userRepository);
+        if (!$admin) {
+            return $this->redirectToRoute('admin_login');
+        }
+
+        $notice = null;
+        $error = null;
+
+        if ($request->isMethod('POST')) {
+            $action = $request->request->get('action');
+
+            if ('add' === $action) {
+                $name = trim((string) $request->request->get('name', ''));
+                $token = trim((string) $request->request->get('token', ''));
+                $username = ltrim(trim((string) $request->request->get('username', '')), '@');
+
+                if (!preg_match('/^[a-z0-9_]+$/', $name)) {
+                    $error = 'Bot name must match [a-z0-9_]+ (it becomes the /webhook/<name> URL segment).';
+                } elseif ('' === $token || '' === $username) {
+                    $error = 'Token and username are required.';
+                } elseif (null !== $botRepository->findOneByName($name)) {
+                    $error = sprintf('A bot named "%s" already exists.', $name);
+                } else {
+                    $bot = (new Bot())->setName($name)->setToken($token)->setUsername($username);
+                    $botRepository->save($bot);
+                    $botProvider->refresh();
+                    $notice = sprintf('Bot "%s" added. Click "Register webhook" to activate it.', $name);
+                }
+            } else {
+                $bot = $botRepository->find((int) $request->request->get('bot_id'));
+                if (null === $bot) {
+                    $error = 'Bot not found.';
+                } elseif ('toggle' === $action) {
+                    $bot->setEnabled(!$bot->isEnabled());
+                    $botRepository->save($bot);
+                    $botProvider->refresh();
+                    $notice = sprintf('Bot "%s" %s.', $bot->getName(), $bot->isEnabled() ? 'enabled' : 'disabled');
+                } elseif ('register' === $action) {
+                    try {
+                        $url = $registrar->register($bot);
+                        $notice = sprintf('Webhook registered: %s', $url);
+                    } catch (\Throwable $e) {
+                        $error = sprintf('Failed to register webhook: %s', $e->getMessage());
+                    }
+                } elseif ('regenerate_secret' === $action) {
+                    $bot->regenerateWebhookSecret();
+                    $botRepository->save($bot);
+                    $botProvider->refresh();
+                    $notice = 'Webhook secret regenerated. Re-register the webhook to apply it.';
+                }
+            }
+        }
+
+        return $this->render('admin/bots.html.twig', [
+            'admin' => $admin,
+            'bots' => $botRepository->findBy([], ['name' => 'ASC']),
+            'notice' => $notice,
+            'error' => $error,
+        ]);
+    }
+
+    private function getAdminUser(Request $request, StickerUserRepository $userRepository): ?StickerUser
     {
         $userId = $request->getSession()->get('admin_user_id');
         if (null === $userId) {

@@ -125,7 +125,7 @@
                 </div>
             </div>
 
-            <a href="https://t.me/{{ bot_username }}" class="cta">Open in Telegram</a>
+            <a href="https://t.me/{{ bot_provider.enabled|first.username|default('') }}" class="cta">Open in Telegram</a>
 
             <div class="footer">
                 <a href="https://github.com/glichfalls/ExtraSpicyStickers">GitHub</a>

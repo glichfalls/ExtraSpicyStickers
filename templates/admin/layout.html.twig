@@ -296,6 +296,9 @@
             <a href="{{ path('admin_stickers') }}" class="{{ app.request.get('_route') == 'admin_stickers' ? 'active' : '' }}">
                 <span class="sidebar-icon">🎨</span> <span class="sidebar-label">Stickers</span>
             </a>
+            <a href="{{ path('admin_bots') }}" class="{{ app.request.get('_route') == 'admin_bots' ? 'active' : '' }}">
+                <span class="sidebar-icon">🤖</span> <span class="sidebar-label">Bots</span>
+            </a>
             <a href="{{ path('admin_password') }}" class="{{ app.request.get('_route') == 'admin_password' ? 'active' : '' }}">
                 <span class="sidebar-icon">🔑</span> <span class="sidebar-label">Password</span>
             </a>
